@@ -4,6 +4,7 @@ set mlip_name = ""
 set model_name = ""
 set final_temperature = ""
 set norun = 0
+set device = ""
 
 foreach arg ($argv)
     if (`echo "$arg" | grep -q "^-mlip="; echo $?` == 0) then
@@ -12,15 +13,20 @@ foreach arg ($argv)
         set model_name = `expr "$arg" : '-model=\(.*\)'`
     else if (`echo "$arg" | grep -q "^-temp="; echo $?` == 0) then
         set final_temperature = `expr "$arg" : '-temp=\(.*\)'`
+    else if (`echo "$arg" | grep -q "^-device="; echo $?` == 0) then
+        set device = `expr "$arg" : '-device=\(.*\)'`
     else if ("$arg" == "-nr") then
         set norun = 1
     endif
 end
 
 if ("$mlip_name" == "" || "$model_name" == "" || "$final_temperature" == "") then
-    echo "Usage: MLIPmd -mlip=[MLIP] -model=[model] -temp=[temperature] [-nr]"
+    echo "Usage: MLIPmd -mlip=[MLIP] -model=[model] -temp=[temperature] [-device=cpu|cuda|...] [-nr]"
     exit 1
 endif
+
+set device_kw = ""
+if ("$device" != "") set device_kw = " device='$device',"
 
 cat > MLIPmd.py << EOF
 import numpy as np
@@ -35,7 +41,7 @@ calculator = ${mlip_name}Calculator(
     ensemble="nvt_nose_hoover",
     timestep=1.0,
     temperature=${final_temperature},
-    logfile='-',
+    logfile='-',${device_kw}
 )
 
 res = calculator.run(structure=structure, steps=2000)
