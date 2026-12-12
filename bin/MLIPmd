@@ -5,6 +5,9 @@ set model_name = ""
 set final_temperature = ""
 set norun = 0
 set device = ""
+set steps = 2000
+set skip = ""
+set seed = ""
 
 foreach arg ($argv)
     if (`echo "$arg" | grep -q "^-mlip="; echo $?` == 0) then
@@ -15,18 +18,30 @@ foreach arg ($argv)
         set final_temperature = `expr "$arg" : '-temp=\(.*\)'`
     else if (`echo "$arg" | grep -q "^-device="; echo $?` == 0) then
         set device = `expr "$arg" : '-device=\(.*\)'`
+    else if (`echo "$arg" | grep -q "^-steps="; echo $?` == 0) then
+        set steps = `expr "$arg" : '-steps=\(.*\)'`
+    else if (`echo "$arg" | grep -q "^-skip="; echo $?` == 0) then
+        set skip = `expr "$arg" : '-skip=\(.*\)'`
+    else if (`echo "$arg" | grep -q "^-seed="; echo $?` == 0) then
+        set seed = `expr "$arg" : '-seed=\(.*\)'`
     else if ("$arg" == "-nr") then
         set norun = 1
     endif
 end
 
 if ("$mlip_name" == "" || "$model_name" == "" || "$final_temperature" == "") then
-    echo "Usage: MLIPmd -mlip=[MLIP] -model=[model] -temp=[temperature] [-device=cpu|cuda|...] [-nr]"
+    echo "Usage: MLIPmd -mlip=[MLIP] -model=[model] -temp=[temperature] [-device=cpu|cuda|...] [-steps=N] [-skip=K] [-seed=S] [-nr]"
     exit 1
 endif
 
 set device_kw = ""
 if ("$device" != "") set device_kw = " device='$device',"
+# -skip=K averages the energy over the steps after the first K (start-up left out)
+set energy_slice = ""
+if ("$skip" != "") set energy_slice = "[$skip"":]"
+# -seed=S fixes the Maxwell-Boltzmann start velocities (numpy's global generator)
+set seed_stmt = ""
+if ("$seed" != "") set seed_stmt = "; np.random.seed($seed)"
 
 cat > MLIPmd.py << EOF
 import numpy as np
@@ -34,7 +49,7 @@ from pymatgen.core import Structure
 
 from materialsframework.calculators import ${mlip_name}Calculator
 
-structure = Structure.from_file("POSCAR")
+structure = Structure.from_file("POSCAR")${seed_stmt}
 
 calculator = ${mlip_name}Calculator(
     model="${model_name}",
@@ -44,11 +59,11 @@ calculator = ${mlip_name}Calculator(
     logfile='-',${device_kw}
 )
 
-res = calculator.run(structure=structure, steps=2000)
+res = calculator.run(structure=structure, steps=${steps})
 
 res["final_structure"].to("CONTCAR", fmt="poscar")
 np.savetxt('total_energy_nvt.txt', res["total_energy"])
-np.savetxt('energy', [np.mean(res["total_energy"])], fmt="%.8f")
+np.savetxt('energy', [np.mean(res["total_energy"]${energy_slice})], fmt="%.8f")
 EOF
 
 if ($norun == 0) then
